@@ -2,6 +2,7 @@ import { ProviderRegistry } from '../registry/ProviderRegistry';
 
 import { MockWalletProvider } from '../providers/wallet/MockWalletProvider';
 import { CircleWalletProvider } from '../providers/wallet/CircleWalletProvider';
+import { MetaMaskWalletProvider } from '../providers/wallet/MetaMaskWalletProvider';
 
 import { MockPaymentProvider } from '../providers/payments/MockPaymentProvider';
 import { CirclePaymentProvider } from '../providers/payments/CirclePaymentProvider';
@@ -23,6 +24,8 @@ export class InfraBootstrap {
     const walletEnv = process.env.WALLET_PROVIDER || 'mock';
     if (walletEnv === 'circle') {
       ProviderRegistry.register('wallet', new CircleWalletProvider());
+    } else if (walletEnv === 'metamask') {
+      ProviderRegistry.register('wallet', new MetaMaskWalletProvider());
     } else if (walletEnv === 'mock') {
       ProviderRegistry.register('wallet', new MockWalletProvider());
     } else {

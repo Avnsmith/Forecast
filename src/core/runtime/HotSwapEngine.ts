@@ -3,6 +3,7 @@ import { MetricsDashboard } from './metrics/MetricsDashboard';
 
 import { MockWalletProvider } from '../providers/wallet/MockWalletProvider';
 import { CircleWalletProvider } from '../providers/wallet/CircleWalletProvider';
+import { MetaMaskWalletProvider } from '../providers/wallet/MetaMaskWalletProvider';
 
 import { MockPaymentProvider } from '../providers/payments/MockPaymentProvider';
 import { CirclePaymentProvider } from '../providers/payments/CirclePaymentProvider';
@@ -17,9 +18,16 @@ import { MemoryCacheProvider } from '../providers/cache/MemoryCacheProvider';
 import { RedisCacheProvider } from '../providers/cache/RedisCacheProvider';
 
 export class HotSwapEngine {
-  public static switchWalletProvider(target: 'mock' | 'circle'): void {
+  public static switchWalletProvider(target: 'mock' | 'circle' | 'metamask'): void {
     const prev = ProviderRegistry.getActive('wallet');
-    const impl = target === 'circle' ? new CircleWalletProvider() : new MockWalletProvider();
+    let impl;
+    if (target === 'circle') {
+      impl = new CircleWalletProvider();
+    } else if (target === 'metamask') {
+      impl = new MetaMaskWalletProvider();
+    } else {
+      impl = new MockWalletProvider();
+    }
     ProviderRegistry.register('wallet', impl);
     console.log(`[InfraSwitch] wallet: ${prev} → ${impl.constructor.name}`);
     console.log("[DASHBOARD SNAPSHOT]", MetricsDashboard.getSnapshot());
