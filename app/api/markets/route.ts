@@ -40,17 +40,19 @@ export async function GET(req: Request) {
     const data = await res.json();
 
     // Map CLOB schema to ForecastOS Market schema
-    const mapped = (data || []).slice(0, 10).map((m: any) => ({
-      id: m.condition_id || m.id,
-      title: m.question,
-      probability: Number(m.last_trade_price) || 0.5,
-      volume: Number(m.volume) || 0,
-      liquidity: Number(m.liquidity) || 0,
-      category: m.category || 'General',
-      trend: 'up',
-      description: m.description || '',
-      end_date: m.end_date || ''
-    }));
+    const mapped = Array.isArray(data) 
+      ? data.slice(0, 10).map((m: any) => ({
+          id: m.condition_id || m.id,
+          title: m.question,
+          probability: Number(m.last_trade_price) || 0.5,
+          volume: Number(m.volume) || 0,
+          liquidity: Number(m.liquidity) || 0,
+          category: m.category || 'General',
+          trend: 'up',
+          description: m.description || '',
+          end_date: m.end_date || ''
+        }))
+      : [];
 
     return NextResponse.json(mapped);
   } catch (error: any) {
