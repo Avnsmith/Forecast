@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
-import { AgentRuntime } from '@/lib/agents/agent-runtime';
+import { generateMarketAnalysis } from '@/lib/openai';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { marketId, question } = body;
-    if (!marketId || !question) {
+    const { title, probability, volume, liquidity, category } = body;
+    
+    if (!title || probability === undefined || volume === undefined || liquidity === undefined || !category) {
       return NextResponse.json({ error: 'Missing parameters' }, { status: 400 });
     }
 
-    const report = await AgentRuntime.synthesizeReport(marketId, question);
+    const report = await generateMarketAnalysis(title, Number(probability), Number(volume), Number(liquidity), category);
     return NextResponse.json(report);
   } catch (error) {
     console.error("Forecast API execution error:", error);

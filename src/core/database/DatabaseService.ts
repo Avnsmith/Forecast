@@ -1,15 +1,16 @@
 import { IUserRepository } from './IUserRepository';
 import { ITransactionRepository } from './ITransactionRepository';
 import { ISubscriptionRepository } from './ISubscriptionRepository';
-import { MockUserRepository } from './MockUserRepository';
-import { MockTransactionRepository } from './MockTransactionRepository';
-import { MockSubscriptionRepository } from './MockSubscriptionRepository';
+import { SupabaseUserRepository } from './SupabaseUserRepository';
+import { SupabaseTransactionRepository } from './SupabaseTransactionRepository';
+import { SupabaseSubscriptionRepository } from './SupabaseSubscriptionRepository';
 import { User } from '@/types';
 
 export class DatabaseService {
-  private static userRepo: IUserRepository = new MockUserRepository();
-  private static txRepo: ITransactionRepository = new MockTransactionRepository();
-  private static subRepo: ISubscriptionRepository = new MockSubscriptionRepository();
+  private static userRepo: IUserRepository = new SupabaseUserRepository();
+  private static txRepo: ITransactionRepository = new SupabaseTransactionRepository();
+  private static subRepo: ISubscriptionRepository = new SupabaseSubscriptionRepository();
+
 
   public static setRepositories(
     user: IUserRepository,

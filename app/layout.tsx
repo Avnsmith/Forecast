@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { WalletProvider } from "@/components/Shell";
 import ShellWrapper from "@/components/ShellWrapper";
+import Web3Provider from "@/components/Web3Provider";
 import { bootstrap } from "@/src/core/bootstrap";
 
 // Initialize Core Dependency Injection
@@ -23,10 +24,13 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${inter.variable} font-sans antialiased bg-[#FAFBFC]`}>
-        <WalletProvider>
-          <ShellWrapper>{children}</ShellWrapper>
-        </WalletProvider>
+        <Web3Provider>
+          <WalletProvider>
+            <ShellWrapper>{children}</ShellWrapper>
+          </WalletProvider>
+        </Web3Provider>
       </body>
     </html>
   );
 }
+

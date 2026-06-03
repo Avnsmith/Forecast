@@ -17,6 +17,9 @@ import {
   DollarSign,
   Award
 } from 'lucide-react';
+import { useAccount, useDisconnect, useSignMessage } from 'wagmi';
+import { useConnectModal } from '@rainbow-me/rainbowkit';
+import { ethers } from 'ethers';
 import { WalletService } from '@/src/core/wallets/WalletService';
 import { PaymentService } from '@/src/core/payments/PaymentService';
 import { DatabaseService } from '@/src/core/database/DatabaseService';
@@ -38,78 +41,173 @@ interface WalletContextType {
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
+  const { address: accountAddress, isConnected: accountIsConnected } = useAccount();
+  const { disconnect } = useDisconnect();
+  const { openConnectModal } = useConnectModal();
+  const { signMessageAsync } = useSignMessage();
+
   const [isConnected, setIsConnected] = useState(false);
   const [address, setAddress] = useState('');
-  const [usdcBalance, setUsdcBalance] = useState(0);
-  const [eurcBalance, setEurcBalance] = useState(0);
+  const [usdcBalance, setUsdcBalance] = useState<number | null>(null);
+  const [eurcBalance, setEurcBalance] = useState<number | null>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [predictions, setPredictions] = useState<any[]>([]);
   const [reputation, setReputation] = useState(82);
 
   useEffect(() => {
-    const saved = localStorage.getItem('wallet_connected');
-    if (saved === 'true') {
-      simulateConnect();
+    if (accountIsConnected && accountAddress) {
+      setIsConnected(true);
+      setAddress(accountAddress);
+
+      // Register and load user database context
+      const bootstrapUser = async () => {
+        try {
+          const user = await DatabaseService.registerUser(accountAddress);
+          const score = await DatabaseService.getReputation(accountAddress);
+          setReputation(score);
+
+          const logs = await DatabaseService.getHistory(accountAddress);
+          setHistory(logs);
+
+          const res = await fetch(`/api/predictions?address=${accountAddress}`);
+          if (res.ok) {
+            const preds = await res.json();
+            setPredictions(preds || []);
+          }
+        } catch (dbErr) {
+          console.error("Database user bootstrap failed:", dbErr);
+        }
+      };
+
+      // Fetch dynamic onchain balance from Arc Testnet
+      const fetchBalances = async () => {
+        try {
+          const provider = new ethers.JsonRpcProvider('https://rpc.testnet.arc.network');
+          const abi = ["function balanceOf(address) view returns (uint256)"];
+          const usdcContract = new ethers.Contract('0x3600000000000000000000000000000000000000', abi, provider);
+          const eurcContract = new ethers.Contract('0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a', abi, provider);
+
+          const [rawUsdc, rawEurc] = await Promise.all([
+            usdcContract.balanceOf(accountAddress).catch(() => BigInt(0)),
+            eurcContract.balanceOf(accountAddress).catch(() => BigInt(0))
+          ]);
+
+          setUsdcBalance(parseFloat(ethers.formatUnits(rawUsdc, 6)));
+          setEurcBalance(parseFloat(ethers.formatUnits(rawEurc, 6)));
+        } catch (onchainErr) {
+          console.warn("On-chain balance query failed, returning null:", onchainErr);
+          setUsdcBalance(null);
+          setEurcBalance(null);
+        }
+      };
+
+      bootstrapUser();
+      fetchBalances();
+    } else {
+      setIsConnected(false);
+      setAddress('');
+      setUsdcBalance(null);
+      setEurcBalance(null);
+      setHistory([]);
+      setPredictions([]);
+      setReputation(82);
     }
-  }, []);
-
-  const simulateConnect = async () => {
-    const info = await WalletService.createWallet();
-    setIsConnected(true);
-    setAddress(info.address);
-    setUsdcBalance(info.usdcBalance);
-    setEurcBalance(info.eurcBalance);
-    
-    const logs = await DatabaseService.getHistory('u1');
-    setHistory(logs);
-
-    const score = await DatabaseService.getReputation('u1');
-    setReputation(score);
-    
-    localStorage.setItem('wallet_connected', 'true');
-  };
+  }, [accountIsConnected, accountAddress]);
 
   const connectWallet = async () => {
-    await simulateConnect();
+    if (openConnectModal) {
+      openConnectModal();
+    }
   };
 
   const disconnectWallet = () => {
-    setIsConnected(false);
-    setAddress('');
-    setUsdcBalance(0);
-    setEurcBalance(0);
-    localStorage.removeItem('wallet_connected');
+    disconnect();
   };
 
   const subscribeToAgent = async (agentId: string, price: number): Promise<boolean> => {
     if (!isConnected) return false;
-    if (usdcBalance < price) return false;
+    if (usdcBalance === null || usdcBalance < price) return false;
     
-    const res = await PaymentService.executePayment(address, "0xAgentTreasury", price);
-    if (res.success) {
-      setUsdcBalance(prev => parseFloat((prev - price).toFixed(2)));
-      await DatabaseService.addSubscription('u1', agentId);
-      await DatabaseService.logTransaction('u1', res.txHash, 'subscribe', 'USDC', price);
-      
-      const logs = await DatabaseService.getHistory('u1');
-      setHistory(logs);
-      return true;
+    try {
+      const res = await PaymentService.executePayment(address, "0xAgentTreasury", price);
+      if (res.success) {
+        setUsdcBalance(prev => prev !== null ? parseFloat((prev - price).toFixed(2)) : null);
+
+        // Post to simple subscriptions endpoint
+        const subRes = await fetch('/api/subscriptions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            address,
+            agentId,
+            price
+          })
+        });
+
+        if (!subRes.ok) {
+          throw new Error('Subscription failed');
+        }
+
+        // Log the transaction via simple backend endpoint
+        await fetch('/api/transactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            address,
+            hash: res.txHash,
+            type: 'subscribe',
+            token: 'USDC',
+            amount: price
+          })
+        });
+
+        const logs = await DatabaseService.getHistory(address);
+        setHistory(logs);
+        return true;
+      }
+    } catch (err) {
+      console.error("Subscription flow failed:", err);
     }
     return false;
   };
 
   const handleSavePrediction = async (marketId: string, prediction: string, confidence: number) => {
-    await DatabaseService.incrementReputation('u1', 5);
-    const score = await DatabaseService.getReputation('u1');
-    setReputation(score);
+    try {
+      // Post parameters securely to simple backend predictions endpoint
+      const resObj = await fetch('/api/predictions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          address,
+          marketId,
+          prediction,
+          confidence
+        })
+      });
+
+      if (resObj.ok) {
+        const score = await DatabaseService.getReputation(address);
+        setReputation(score);
+
+        const ref = await fetch(`/api/predictions?address=${address}`);
+        if (ref.ok) {
+          const preds = await ref.json();
+          setPredictions(preds || []);
+        }
+      } else {
+        console.error("Failed to save prediction: API response not OK");
+      }
+    } catch (err) {
+      console.error("Failed to save prediction position:", err);
+    }
   };
 
   return (
     <WalletContext.Provider value={{
       isConnected,
       address,
-      usdcBalance,
-      eurcBalance,
+      usdcBalance: usdcBalance || 0,
+      eurcBalance: eurcBalance || 0,
       history,
       reputation,
       connectWallet,
@@ -128,6 +226,7 @@ export function useWallet() {
   if (!context) throw new Error('useWallet must be used inside a WalletProvider');
   return context;
 }
+
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -192,8 +291,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   <span className="font-semibold text-emerald-600">Arc Testnet</span>
                 </div>
                 <div className="text-xl font-bold mt-1 text-[#111827] flex items-center">
-                  <span className="text-[#9CA3AF] mr-1 text-sm font-normal">$</span>
-                  {usdcBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  {usdcBalance !== null && usdcBalance !== 0 ? (
+                    <>
+                      <span className="text-[#9CA3AF] mr-1 text-sm font-normal">$</span>
+                      {usdcBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    </>
+                  ) : (
+                    <span className="text-xs font-normal text-red-500">Balance unavailable</span>
+                  )}
                 </div>
                 <div className="text-[10px] text-[#9CA3AF] mt-1 truncate">
                   {address}
@@ -242,7 +347,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-4">
             <div className="bg-[#FAFBFC] border border-[#E5E7EB] text-[#4B5563] rounded px-3 py-1 text-xs font-semibold flex items-center gap-2">
               <span className="text-[#9CA3AF]">USDC:</span>
-              <span className="text-[#111827]">${isConnected ? usdcBalance : '0.00'}</span>
+              <span className="text-[#111827]">
+                {isConnected && usdcBalance !== null && usdcBalance !== 0 
+                  ? `$${usdcBalance}` 
+                  : 'Balance unavailable'}
+              </span>
             </div>
             <div className="bg-[#FAFBFC] border border-[#E5E7EB] text-[#4B5563] rounded px-3 py-1 text-xs font-semibold flex items-center gap-2">
               <span className="text-[#9CA3AF]">Rep:</span>

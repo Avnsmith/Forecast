@@ -49,10 +49,29 @@ export default function MarketDetail() {
       const ob = await getOrderBook(id);
       setOrderbook(ob);
 
-      // Perform AI Analysis using OpenAI or Bloomberg fallback generator
+      // Perform AI Analysis securely server-side
       setLoadingAnalysis(true);
-      const res = await generateMarketAnalysis(m.title, m.probability, m.volume, m.liquidity, m.category);
-      setAnalysis(res);
+      try {
+        const resObj = await fetch('/api/forecast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: m.title,
+            probability: m.probability,
+            volume: m.volume,
+            liquidity: m.liquidity,
+            category: m.category
+          })
+        });
+        if (resObj.ok) {
+          const analysisRes = await resObj.json();
+          setAnalysis(analysisRes);
+        } else {
+          throw new Error('Analysis fetch failed');
+        }
+      } catch (err) {
+        console.error("AI Analysis fetch error:", err);
+      }
       setLoadingAnalysis(false);
 
       // Check if user has already made a prediction in layout

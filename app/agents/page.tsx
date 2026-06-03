@@ -3,12 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '@/components/Shell';
 import { Award, Cpu, ShieldCheck, User, Users, Check, AlertTriangle, HelpCircle } from 'lucide-react';
-import { localDB } from '@/lib/supabase';
+import { DatabaseService } from '@/src/core/database/DatabaseService';
 import { Agent } from '@/types';
 import confetti from 'canvas-confetti';
 
 export default function Agents() {
-  const { isConnected, usdcBalance, subscribeToAgent } = useWallet();
+  const { isConnected, address, usdcBalance, subscribeToAgent } = useWallet();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [activeSubs, setActiveSubs] = useState<string[]>([]);
   const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({});
@@ -23,11 +23,18 @@ export default function Agents() {
     ];
     setAgents(list);
 
-    if (isConnected) {
-      const subs = localDB.getSubscriptions('u1');
-      setActiveSubs(subs.map(s => s.agent_id));
+    if (isConnected && address) {
+      const fetchSubs = async () => {
+        try {
+          const subs = await DatabaseService.getSubscriptions(address);
+          setActiveSubs(subs.map(s => s.agent_id));
+        } catch (err) {
+          console.error("Failed to fetch subscriptions:", err);
+        }
+      };
+      fetchSubs();
     }
-  }, [isConnected]);
+  }, [isConnected, address]);
 
   const handleSubscribe = async (agentId: string, price: number) => {
     if (!isConnected) return;

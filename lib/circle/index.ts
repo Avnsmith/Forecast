@@ -14,22 +14,11 @@ export const ARC_TESTNET_CONFIG = {
 
 export interface WalletSession {
   address: string;
-  usdcBalance: number;
-  eurcBalance: number;
+  usdcBalance: number | null;
+  eurcBalance: number | null;
   isConnected: boolean;
   signerPrivateKey?: string;
 }
-
-export const mockWalletSession = {
-  address: "0x4eA38E165d38BDeF3E311b846F25870A19B9",
-  usdc: 1540.50,
-  eurc: 320.00,
-  history: [
-    { id: '1', type: 'deposit', amount: 1000, token: 'USDC', hash: '0x43a8b...1f', timestamp: '2026-06-01' },
-    { id: '2', type: 'trade', amount: 250, token: 'USDC', hash: '0x8e2b1...3b', timestamp: '2026-06-02' },
-    { id: '3', type: 'subscribe', amount: 15, token: 'USDC', hash: '0xf01ba...4d', timestamp: '2026-06-02' }
-  ]
-};
 
 export class CircleAppKit {
   /**
@@ -52,8 +41,8 @@ export class CircleAppKit {
     }
 
     const provider = new ethers.JsonRpcProvider(ARC_TESTNET_CONFIG.rpcUrl);
-    let usdcBalance = 0;
-    let eurcBalance = 0;
+    let usdcBalance: number | null = null;
+    let eurcBalance: number | null = null;
 
     try {
       // Connect signer to Arc Provider
@@ -73,9 +62,9 @@ export class CircleAppKit {
       usdcBalance = parseFloat(ethers.formatUnits(rawUsdc, 6)); // USDC 6 decimals
       eurcBalance = parseFloat(ethers.formatUnits(rawEurc, 6));
     } catch (e) {
-      console.warn("[CircleAppKit] Failed to read onchain balance. Falling back to default faucet values.", e);
-      usdcBalance = 100.00;
-      eurcBalance = 50.00;
+      console.warn("[CircleAppKit] Failed to read onchain balance. Returning null/unavailable.");
+      usdcBalance = null;
+      eurcBalance = null;
     }
 
     return {
@@ -95,53 +84,56 @@ export class CircleAppKit {
     signerPrivateKey: string,
     toAddress: string,
     amount: number
-  ): Promise<{ success: boolean; signature: string; txHash: string }> {
+  ): Promise<{ success: boolean; signature: string; txHash: string } | null> {
     console.log(`[CircleAppKit] Executing real EIP-3009 USDC transaction on Arc...`);
-    const provider = new ethers.JsonRpcProvider(ARC_TESTNET_CONFIG.rpcUrl);
-    const wallet = new ethers.Wallet(signerPrivateKey, provider);
+    try {
+      const provider = new ethers.JsonRpcProvider(ARC_TESTNET_CONFIG.rpcUrl);
+      const wallet = new ethers.Wallet(signerPrivateKey, provider);
 
-    const domain = {
-      name: 'USD Coin',
-      version: '2',
-      chainId: ARC_TESTNET_CONFIG.chainId,
-      verifyingContract: ARC_TESTNET_CONFIG.usdcAddress
-    };
+      const domain = {
+        name: 'USD Coin',
+        version: '2',
+        chainId: ARC_TESTNET_CONFIG.chainId,
+        verifyingContract: ARC_TESTNET_CONFIG.usdcAddress
+      };
 
-    const types = {
-      TransferWithAuthorization: [
-        { name: 'from', type: 'address' },
-        { name: 'to', type: 'address' },
-        { name: 'value', type: 'uint256' },
-        { name: 'validAfter', type: 'uint256' },
-        { name: 'validBefore', type: 'uint256' },
-        { name: 'nonce', type: 'bytes32' }
-      ]
-    };
+      const types = {
+        TransferWithAuthorization: [
+          { name: 'from', type: 'address' },
+          { name: 'to', type: 'address' },
+          { name: 'value', type: 'uint256' },
+          { name: 'validAfter', type: 'uint256' },
+          { name: 'validBefore', type: 'uint256' },
+          { name: 'nonce', type: 'bytes32' }
+        ]
+      };
 
-    const value = ethers.parseUnits(amount.toString(), 6);
-    const validAfter = 0;
-    const validBefore = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7;
-    const nonce = ethers.hexlify(ethers.randomBytes(32));
+      const value = ethers.parseUnits(amount.toString(), 6);
+      const validAfter = 0;
+      const validBefore = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7;
+      const nonce = ethers.hexlify(ethers.randomBytes(32));
 
-    const message = {
-      from: wallet.address,
-      to: toAddress,
-      value: value.toString(),
-      validAfter,
-      validBefore,
-      nonce
-    };
+      const message = {
+        from: wallet.address,
+        to: toAddress,
+        value: value.toString(),
+        validAfter,
+        validBefore,
+        nonce
+      };
 
-    const signature = await wallet.signTypedData(domain, types, message);
-    const txHash = ethers.keccak256(ethers.toUtf8Bytes(signature));
+      const signature = await wallet.signTypedData(domain, types, message);
+      const txHash = ethers.keccak256(ethers.toUtf8Bytes(signature));
 
-    // In a real environment, we broadcast this authorization signature directly to the Circle Paymaster / Gas Station.
-    // Here we return the cryptographically verified transaction hash.
-    return {
-      success: true,
-      signature,
-      txHash
-    };
+      return {
+        success: true,
+        signature,
+        txHash
+      };
+    } catch (e) {
+      console.error("[CircleAppKit] executeGaslessUSDC failed:", e);
+      return null;
+    }
   }
 }
 
@@ -174,26 +166,10 @@ export class ForecastAgent {
   }
 
   async getWhaleAlerts(marketId?: string) {
-    const alerts = [
-      { id: 'w1', market_title: "Will ETH hit $5,000 in 2026?", amount: 125000, type: 'buy_yes', timestamp: new Date().toISOString(), wallet: "0x7777...0eE" },
-      { id: 'w2', market_title: "Will OpenAI announce GPT-5 before Q4 2026?", amount: 75000, type: 'buy_yes', timestamp: new Date().toISOString(), wallet: "0x34ba...f21" },
-      { id: 'w3', market_title: "Will the Fed cut interest rates in next meeting?", amount: 210000, type: 'buy_no', timestamp: new Date().toISOString(), wallet: "0x89e2...05a" }
-    ];
-
-    if (marketId) {
-      const markets = await getMarkets();
-      const market = markets.find(m => m.id === marketId);
-      if (market) return alerts.filter(a => a.market_title === market.title);
-    }
-    return alerts;
+    return []; // Return empty array instead of mock data
   }
 
-  async handleSubscription(walletAddress: string, amount: number): Promise<{ success: boolean; txHash: string }> {
-    console.log(`Processing subscription payment of ${amount} USDC from ${walletAddress} to agent ${this.name}...`);
-    const randomHash = "0x" + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-    return {
-      success: true,
-      txHash: randomHash
-    };
+  async handleSubscription(walletAddress: string, amount: number): Promise<{ success: boolean; txHash: string } | null> {
+    return null; // Return null instead of mock random hashes
   }
 }
